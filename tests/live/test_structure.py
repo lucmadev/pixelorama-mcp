@@ -83,6 +83,9 @@ def test_palette_stays_in_the_project(app):
     assert "Iron" in state["project_palettes"]
     assert state["global_palettes"] == before
     assert not list(app.profile.rglob("Iron*"))
+    app.stop()
+    app.start()
+    assert app.hook("state")["global_palettes"] == before
 
 
 def test_undo_reverts_every_kind_of_step():

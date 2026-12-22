@@ -5,15 +5,22 @@ from typing import Annotated
 from mcp.server.fastmcp import FastMCP, Image
 from pydantic import Field
 
+from .batch import run_batch
 from .bridge import Bridge
 from .export import resolve_target, save
 from .images import MAX_SCALE, decode, default_scale, encode, screenshot, upscale
-from .pixels import MAX_SIDE, parse_color, parse_palette, resolve_pixels
+from .params import (
+    Index,
+    frame_add_params,
+    layer_add_params,
+    palette_create_params,
+    pixels_set_params,
+)
+from .pixels import MAX_SIDE, parse_color
 
 mcp = FastMCP("pixelorama")
 
 Side = Annotated[int, Field(ge=1, le=MAX_SIDE)]
-Index = Annotated[int, Field(ge=0)]
 Scale = Annotated[int, Field(ge=1, le=MAX_SCALE)]
 
 
@@ -52,15 +59,9 @@ def pixels_set(
 
     If any pixel is outside the canvas, nothing is painted. Without frame or layer it paints
     on the current cel."""
-    params = pixels_params(rows, legend, x, y, pixels, frame, layer)
+    params = pixels_set_params(rows, legend, x, y, pixels, frame, layer)
     with Bridge() as bridge:
         return bridge.call("pixels_set", params)
-
-
-def pixels_params(
-    rows=None, legend=None, x=0, y=0, pixels=None, frame=None, layer=None
-) -> dict:
-    return {"pixels": resolve_pixels(pixels, rows, legend, x, y), "frame": frame, "layer": layer}
 
 
 @mcp.tool()
@@ -85,7 +86,7 @@ def layer_add(name: str | None = None, above: Index | None = None) -> dict:
     """Add an empty pixel layer above the given one (the current one by default), make it
     current, and return its index. Layer 0 is the bottom one, so the layers above shift up."""
     with Bridge() as bridge:
-        return bridge.call("layer_add", {"name": name, "above": above})
+        return bridge.call("layer_add", layer_add_params(name, above))
 
 
 @mcp.tool()
@@ -93,7 +94,7 @@ def frame_add(after: Index | None = None) -> dict:
     """Add an empty frame after the given one (the current one by default), make it current,
     and return its index."""
     with Bridge() as bridge:
-        return bridge.call("frame_add", {"after": after})
+        return bridge.call("frame_add", frame_add_params(after))
 
 
 @mcp.tool()
@@ -101,11 +102,7 @@ def palette_create(name: str, colors: list[str]) -> dict:
     """Create a palette of 1 to 64 different colors inside the project and select it. Returns
     its final name, which changes if that name was taken. undo does not remove palettes."""
     with Bridge() as bridge:
-        return bridge.call("palette_create", palette_params(name, colors))
-
-
-def palette_params(name: str, colors: list[str]) -> dict:
-    return {"name": name, "colors": parse_palette(colors)}
+        return bridge.call("palette_create", palette_create_params(name, colors))
 
 
 @mcp.tool()
@@ -131,6 +128,18 @@ def export_image(
     return {
         "path": str(target), "frame": result["frame"], "width": image.width, "height": image.height,
     }
+
+
+@mcp.tool()
+def batch_run(operations: Annotated[list[dict], Field(min_length=1, max_length=50)]) -> dict:
+    """Run up to 50 operations in order, e.g. [{"method": "layer_add", "params": {"name": "fill"}},
+    {"method": "pixels_set", "params": {"pixels": [[7, 4, "#ffffff"]]}}]. Allows layer_add,
+    frame_add, palette_create and pixels_set, with the same parameters as those tools.
+
+    It stops at the first error, reports it in "failed" and keeps the earlier operations. Pass
+    the returned undo_steps to undo to revert the batch (if it is 0 there is nothing to undo)."""
+    with Bridge() as bridge:
+        return run_batch(bridge, operations)
 
 
 def main() -> None:
