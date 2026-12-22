@@ -85,6 +85,23 @@ func set_layer(params: Dictionary) -> bool:
 	return true
 
 
+## The cel's pixels in canvas coordinates, by row. Invisible pixels all read #00000000.
+func cel_pixels(params: Dictionary) -> Array:
+	var project := Global.current_project
+	var cel := project.frames[params.frame].cels[params.layer]
+	var image := cel.get_image()
+	var rows := []
+	for y in project.size.y:
+		var row := []
+		for x in project.size.x:
+			var point := Vector2i(x, y) - cel.offset
+			var inside := Rect2i(Vector2i.ZERO, image.get_size()).has_point(point)
+			var color := image.get_pixelv(point) if inside else Color.TRANSPARENT
+			row.append("#" + color.to_html() if color.a > 0 else "#00000000")
+		rows.append(row)
+	return rows
+
+
 func cel_bounds(params: Dictionary) -> Array:
 	var cel := Global.current_project.frames[params.frame].cels[params.layer]
 	var image_size := cel.get_image().get_size()

@@ -3,10 +3,16 @@ extends RefCounted
 
 const Adapter := preload("Adapter.gd")
 
+const MAX_SIDE := 256
+
 var _adapter := Adapter.new()
 var _handlers: Dictionary[String, Callable] = {
 	"status": _status,
+	"project_new": _project_new,
+	"pixels_set": _pixels_set,
 }
+## Commands that must wait while the user is in the middle of an edit.
+var _mutating := ["project_new", "pixels_set"]
 
 
 static func success(result: Dictionary, undo_steps := 0) -> Dictionary:
@@ -20,8 +26,101 @@ static func failure(code: String, message: String) -> Dictionary:
 func run(method: String, params: Dictionary) -> Variant:
 	if not _handlers.has(method):
 		return failure("UNSUPPORTED", "unknown method: %s" % method)
+	if method in _mutating and _adapter.is_user_editing():
+		return failure("BUSY", "the user is in the middle of an edit; try again in a moment")
 	return _handlers[method].call(params)
 
 
 func _status(_params: Dictionary) -> Dictionary:
 	return success(_adapter.get_status())
+
+
+func _project_new(params: Dictionary) -> Dictionary:
+	var name: Variant = params.get("name")
+	if not name is String or not name.is_valid_filename():
+		return failure("INVALID_PARAMS", "name must be a valid file name")
+	for key in ["width", "height"]:
+		if not _is_int(params.get(key)) or params[key] < 1 or params[key] > MAX_SIDE:
+			return failure("INVALID_PARAMS", "%s must be from 1 to %s" % [key, MAX_SIDE])
+	var fill: Variant = params.get("fill_color", "#00000000")
+	if not _is_color(fill):
+		return failure("INVALID_PARAMS", "fill_color must be a hex color")
+	_adapter.new_project(name, Vector2i(params.width, params.height), Color.html(fill))
+	return success(_adapter.get_status().project)
+
+
+## pixels is a list of [x, y, "#rrggbbaa"]. All of it is checked before painting anything.
+func _pixels_set(params: Dictionary) -> Dictionary:
+	var target := _resolve_cel(params)
+	if target.has("error"):
+		return target
+	var pixels: Variant = params.get("pixels")
+	if not pixels is Array or pixels.is_empty():
+		return failure("INVALID_PARAMS", "pixels must be a non-empty list")
+	var problem := _adapter.get_paint_problem(target.frame, target.layer)
+	if not problem.is_empty():
+		return failure(problem[0], problem[1])
+	var size := _adapter.get_project_size()
+	var points: Array[Vector2i] = []
+	var colors := PackedColorArray()
+	for pixel: Variant in pixels:
+		if (
+			not pixel is Array
+			or pixel.size() != 3
+			or not _is_int(pixel[0])
+			or not _is_int(pixel[1])
+			or not _is_color(pixel[2])
+		):
+			return failure("INVALID_PARAMS", "each pixel must be [x, y, color]")
+		var point := Vector2i(pixel[0], pixel[1])
+		if not Rect2i(Vector2i.ZERO, size).has_point(point):
+			return failure(
+				"OUT_OF_RANGE",
+				(
+					"pixel (%s, %s) is outside the %sx%s canvas; nothing was painted"
+					% [point.x, point.y, size.x, size.y]
+				)
+			)
+		points.append(point)
+		colors.append(Color.html(pixel[2]))
+	var steps := _adapter.paint(target.frame, target.layer, points, colors)
+	return success(
+		{"frame": target.frame, "layer": target.layer, "painted": points.size()}, steps
+	)
+
+
+## Returns {frame, layer}, using the current cel for whatever is missing, or a failure.
+func _resolve_cel(params: Dictionary) -> Dictionary:
+	var frame := _resolve_index(params, "frame", "frame")
+	if frame.has("error"):
+		return frame
+	var layer := _resolve_index(params, "layer", "layer")
+	if layer.has("error"):
+		return layer
+	return {"frame": frame.index, "layer": layer.index}
+
+
+## Returns {index} for the frame or layer that params[key] names, or a failure.
+func _resolve_index(params: Dictionary, key: String, kind: String) -> Dictionary:
+	var project: Dictionary = _adapter.get_position()
+	var index: Variant = params.get(key)
+	if index == null:
+		return {"index": project["current_" + kind]}
+	if not _is_int(index):
+		return failure("INVALID_PARAMS", "%s must be an integer" % key)
+	var count: int = project[kind + "_count"]
+	if index < 0 or index >= count:
+		return failure(
+			"OUT_OF_RANGE",
+			"%s %s does not exist; there are %s (0 to %s)" % [kind, int(index), count, count - 1]
+		)
+	return {"index": int(index)}
+
+
+## JSON numbers can arrive as floats.
+func _is_int(value: Variant) -> bool:
+	return value is int or (value is float and value == floorf(value))
+
+
+func _is_color(value: Variant) -> bool:
+	return value is String and value.begins_with("#") and Color.html_is_valid(value)
