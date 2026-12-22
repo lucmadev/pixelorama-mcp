@@ -16,14 +16,14 @@ It is tested on Windows only.
 
 ## Install
 
-### With an agent
+### With an agent (recommend)
 
-Open this repository in Claude Code or another coding agent and paste:
+Open Claude Code or another coding agent and paste:
 
 ```text
-Install Pixelorama MCP from this repository by following the manual steps in README.md.
+Install Pixelorama MCP from https://github.com/lucmadev/pixelorama-mcp by following the manual steps in README.md.
 
-- First check that I have Pixelorama 1.2.4, Python 3.10+ and Godot 4.7. If one is missing, tell me and stop.
+- First check that I have Pixelorama 1.2.4, Python 3.10+ and Godot 4.7. If one is missing, install that
 - Ask me which folder to export images to, and create it if needed.
 - Build the extension, then tell me how to add and enable it in Pixelorama. Wait until I confirm.
 - Install the server in a virtual environment and register it in the agent I'm using, with absolute paths. If that isn't Claude Code, use its own MCP configuration format.
@@ -58,7 +58,7 @@ claude mcp add pixelorama `
   -- "$PWD\.venv\Scripts\pixelorama-mcp.exe"
 ```
 
-With Pixelorama open, ask Claude to check the Pixelorama status.
+With Pixelorama open, ask Claude to check the Pixelorama status or use /mcp.
 
 ## Configuration
 
