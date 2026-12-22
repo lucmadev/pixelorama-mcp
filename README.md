@@ -25,7 +25,7 @@ Install Pixelorama MCP from https://github.com/lucmadev/pixelorama-mcp by follow
 
 - First check that I have Pixelorama 1.2.4, Python 3.10+ and Godot 4.7. If one is missing, install that
 - Ask me which folder to export images to, and create it if needed.
-- Build the extension, then tell me how to add and enable it in Pixelorama. Wait until I confirm.
+- Download the latest release, then tell me how to add and enable it in Pixelorama. Wait until I confirm.
 - Install the server in a virtual environment and register it in the agent I'm using, with absolute paths. If that isn't Claude Code, use its own MCP configuration format.
 - Check that the token file exists, but never print its contents.
 - Finish by telling me to restart the agent and ask it for the Pixelorama status.
