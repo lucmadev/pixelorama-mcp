@@ -1,0 +1,10 @@
+{
+  "name": "PixeloramaMCPTestHooks",
+  "display_name": "Pixelorama MCP test hooks",
+  "description": "Simulates the user in live tests. Never install this in a real profile.",
+  "author": "Lucma",
+  "version": "0.1",
+  "supported_api_versions": [10],
+  "license": "MIT",
+  "nodes": ["Main.tscn"]
+}
