@@ -6,7 +6,8 @@ from mcp.server.fastmcp import FastMCP, Image
 from pydantic import Field
 
 from .bridge import Bridge
-from .images import MAX_SCALE, decode, default_scale, encode, screenshot
+from .export import resolve_target, save
+from .images import MAX_SCALE, decode, default_scale, encode, screenshot, upscale
 from .pixels import MAX_SIDE, parse_color, parse_palette, resolve_pixels
 
 mcp = FastMCP("pixelorama")
@@ -114,6 +115,22 @@ def undo(steps: Annotated[int, Field(ge=1, le=50)] = 1, force: bool = False) -> 
     force undoes anyway, including the user's work, so ask them first."""
     with Bridge() as bridge:
         return bridge.call("undo", {"steps": steps, "force": force})
+
+
+@mcp.tool()
+def export_image(
+    filename: str, frame: Index | None = None, scale: Scale = 1, overwrite: bool = False
+) -> dict:
+    """Export a frame, with its visible layers combined, as a PNG in the configured folder.
+    filename must end in .png and have no folders. Returns the full path."""
+    target = resolve_target(filename)
+    with Bridge() as bridge:
+        result = bridge.call("canvas_screenshot", {"frame": frame})
+    image = upscale(decode(result["png"]), scale)
+    save(encode(image), target, overwrite)
+    return {
+        "path": str(target), "frame": result["frame"], "width": image.width, "height": image.height,
+    }
 
 
 def main() -> None:
