@@ -5,6 +5,7 @@ import re
 from .bridge import BridgeError
 
 MAX_SIDE = 256
+MAX_PALETTE = 64
 KEEP = "."
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 
@@ -22,6 +23,16 @@ def parse_color(value: object) -> str:
     if not isinstance(value, str) or not _HEX.fullmatch(value):
         raise invalid(f"invalid color {value!r}: use #RRGGBB, #RRGGBBAA or 'transparent'")
     return value.lower() if len(value) == 9 else value.lower() + "ff"
+
+
+def parse_palette(values: list[str]) -> list[str]:
+    if not 1 <= len(values) <= MAX_PALETTE:
+        raise invalid(f"a palette needs from 1 to {MAX_PALETTE} colors")
+    colors = [parse_color(value) for value in values]
+    for index, color in enumerate(colors):
+        if color in colors[:index]:
+            raise invalid(f"color {values[index]} is repeated")
+    return colors
 
 
 def grid_to_pixels(x: int, y: int, rows: list[str], legend: dict[str, str]) -> list[Pixel]:

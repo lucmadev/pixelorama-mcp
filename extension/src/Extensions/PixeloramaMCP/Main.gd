@@ -132,8 +132,8 @@ func _handle_line(line: String) -> void:
 		_reply(id, Commands.failure("INVALID_PARAMS", "expected a JSON object with a method"))
 		return
 	var response: Variant = _commands.run(method, params)
-	# A GDScript runtime error aborts the call and yields null.
-	if not response is Dictionary:
+	# A GDScript runtime error aborts the call and yields null or an empty dictionary.
+	if not response is Dictionary or not response.has("ok"):
 		response = Commands.failure("INTERNAL", "%s failed; see Pixelorama's log" % method)
 	_reply(id, response)
 

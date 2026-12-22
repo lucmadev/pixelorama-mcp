@@ -1,7 +1,7 @@
 import pytest
 
 from pixelorama_mcp.bridge import BridgeError
-from pixelorama_mcp.pixels import parse_color, resolve_pixels
+from pixelorama_mcp.pixels import parse_color, parse_palette, resolve_pixels
 
 A, B, CLEAR = "#1a1c2cff", "#f4f4f4ff", "#00000000"
 
@@ -48,3 +48,15 @@ def test_invalid_input(args):
     with pytest.raises(BridgeError) as error:
         resolve_pixels(*args)
     assert error.value.code == "INVALID_PARAMS"
+
+
+def test_palette():
+    assert parse_palette(["#1A1C2C", "#f4f4f4"]) == [A, B]
+
+
+@pytest.mark.parametrize(
+    "colors", [[], ["#000000", "#000000FF"], [f"#0000{i:02x}" for i in range(65)]]
+)
+def test_invalid_palettes(colors):
+    with pytest.raises(BridgeError):
+        parse_palette(colors)

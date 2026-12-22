@@ -7,7 +7,7 @@ from pydantic import Field
 
 from .bridge import Bridge
 from .images import MAX_SCALE, decode, default_scale, encode, screenshot
-from .pixels import MAX_SIDE, parse_color, resolve_pixels
+from .pixels import MAX_SIDE, parse_color, parse_palette, resolve_pixels
 
 mcp = FastMCP("pixelorama")
 
@@ -77,6 +77,43 @@ def canvas_screenshot(
     scale = scale or default_scale(image)
     caption = f"Frame {result['frame']}, {image.width}x{image.height} pixels, shown at {scale}x."
     return [caption, Image(data=encode(screenshot(image, scale, grid)), format="png")]
+
+
+@mcp.tool()
+def layer_add(name: str | None = None, above: Index | None = None) -> dict:
+    """Add an empty pixel layer above the given one (the current one by default), make it
+    current, and return its index. Layer 0 is the bottom one, so the layers above shift up."""
+    with Bridge() as bridge:
+        return bridge.call("layer_add", {"name": name, "above": above})
+
+
+@mcp.tool()
+def frame_add(after: Index | None = None) -> dict:
+    """Add an empty frame after the given one (the current one by default), make it current,
+    and return its index."""
+    with Bridge() as bridge:
+        return bridge.call("frame_add", {"after": after})
+
+
+@mcp.tool()
+def palette_create(name: str, colors: list[str]) -> dict:
+    """Create a palette of 1 to 64 different colors inside the project and select it. Returns
+    its final name, which changes if that name was taken. undo does not remove palettes."""
+    with Bridge() as bridge:
+        return bridge.call("palette_create", palette_params(name, colors))
+
+
+def palette_params(name: str, colors: list[str]) -> dict:
+    return {"name": name, "colors": parse_palette(colors)}
+
+
+@mcp.tool()
+def undo(steps: Annotated[int, Field(ge=1, le=50)] = 1, force: bool = False) -> dict:
+    """Undo your latest changes and return how many steps were undone. It stops where your own
+    changes end. If the user edited after you, it fails with USER_CHANGED and undoes nothing;
+    force undoes anyway, including the user's work, so ask them first."""
+    with Bridge() as bridge:
+        return bridge.call("undo", {"steps": steps, "force": force})
 
 
 def main() -> None:

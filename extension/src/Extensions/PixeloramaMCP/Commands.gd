@@ -4,6 +4,8 @@ extends RefCounted
 const Adapter := preload("Adapter.gd")
 
 const MAX_SIDE := 256
+const MAX_UNDO := 50
+const MAX_COLORS := 64
 
 var _adapter := Adapter.new()
 var _handlers: Dictionary[String, Callable] = {
@@ -11,9 +13,15 @@ var _handlers: Dictionary[String, Callable] = {
 	"project_new": _project_new,
 	"pixels_set": _pixels_set,
 	"canvas_screenshot": _canvas_screenshot,
+	"layer_add": _layer_add,
+	"frame_add": _frame_add,
+	"palette_create": _palette_create,
+	"undo": _undo,
 }
 ## Commands that must wait while the user is in the middle of an edit.
-var _mutating := ["project_new", "pixels_set"]
+var _mutating := [
+	"project_new", "pixels_set", "layer_add", "frame_add", "palette_create", "undo"
+]
 
 
 static func success(result: Dictionary, undo_steps := 0) -> Dictionary:
@@ -84,7 +92,9 @@ func _pixels_set(params: Dictionary) -> Dictionary:
 			)
 		points.append(point)
 		colors.append(Color.html(pixel[2]))
-	var steps := _adapter.paint(target.frame, target.layer, points, colors)
+	var steps := _adapter.track(
+		_adapter.paint.bind(target.frame, target.layer, points, colors)
+	)
 	return success(
 		{"frame": target.frame, "layer": target.layer, "painted": points.size()}, steps
 	)
@@ -99,6 +109,54 @@ func _canvas_screenshot(params: Dictionary) -> Dictionary:
 	if png.is_empty():
 		return failure("INTERNAL", "Pixelorama could not render the frame")
 	return success({"frame": frame.index, "png": Marshalls.raw_to_base64(png)})
+
+
+func _layer_add(params: Dictionary) -> Dictionary:
+	var above := _resolve_index(params, "above", "layer")
+	if above.has("error"):
+		return above
+	var name: Variant = params.get("name")
+	if name == null:
+		name = ""
+	if not name is String:
+		return failure("INVALID_PARAMS", "name must be text")
+	var steps := _adapter.track(_adapter.add_layer.bind(above.index, name))
+	var position := _adapter.get_position()
+	return success({"layer": position.current_layer, "layer_count": position.layer_count}, steps)
+
+
+func _frame_add(params: Dictionary) -> Dictionary:
+	var after := _resolve_index(params, "after", "frame")
+	if after.has("error"):
+		return after
+	var steps := _adapter.track(_adapter.add_frame.bind(after.index))
+	var position := _adapter.get_position()
+	return success({"frame": position.current_frame, "frame_count": position.frame_count}, steps)
+
+
+func _palette_create(params: Dictionary) -> Dictionary:
+	var name: Variant = params.get("name")
+	if not name is String or name.strip_edges().is_empty():
+		return failure("INVALID_PARAMS", "name must be non-empty text")
+	var colors: Variant = params.get("colors")
+	if not colors is Array or colors.is_empty() or colors.size() > MAX_COLORS:
+		return failure("INVALID_PARAMS", "colors must have from 1 to %s items" % MAX_COLORS)
+	if not colors.all(_is_color):
+		return failure("INVALID_PARAMS", "colors must be hex colors")
+	return success({"name": _adapter.create_palette(name, colors)})
+
+
+func _undo(params: Dictionary) -> Dictionary:
+	var steps: Variant = params.get("steps", 1)
+	if not _is_int(steps) or steps < 1 or steps > MAX_UNDO:
+		return failure("INVALID_PARAMS", "steps must be from 1 to %s" % MAX_UNDO)
+	var force: bool = params.get("force", false) == true
+	if _adapter.has_user_changes() and not force:
+		return failure(
+			"USER_CHANGED",
+			"the user edited the project after your last change; undoing would discard their work"
+		)
+	return success({"undone": _adapter.undo(int(steps), force)})
 
 
 ## Returns {frame, layer}, using the current cel for whatever is missing, or a failure.
