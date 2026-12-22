@@ -10,6 +10,7 @@ var _handlers: Dictionary[String, Callable] = {
 	"status": _status,
 	"project_new": _project_new,
 	"pixels_set": _pixels_set,
+	"canvas_screenshot": _canvas_screenshot,
 }
 ## Commands that must wait while the user is in the middle of an edit.
 var _mutating := ["project_new", "pixels_set"]
@@ -87,6 +88,17 @@ func _pixels_set(params: Dictionary) -> Dictionary:
 	return success(
 		{"frame": target.frame, "layer": target.layer, "painted": points.size()}, steps
 	)
+
+
+## Scaling and the coordinate grid are added on the Python side.
+func _canvas_screenshot(params: Dictionary) -> Dictionary:
+	var frame := _resolve_index(params, "frame", "frame")
+	if frame.has("error"):
+		return frame
+	var png := _adapter.render_frame(frame.index)
+	if png.is_empty():
+		return failure("INTERNAL", "Pixelorama could not render the frame")
+	return success({"frame": frame.index, "png": Marshalls.raw_to_base64(png)})
 
 
 ## Returns {frame, layer}, using the current cel for whatever is missing, or a failure.

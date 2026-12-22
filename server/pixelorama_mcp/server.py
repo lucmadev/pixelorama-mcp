@@ -2,16 +2,18 @@
 
 from typing import Annotated
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Image
 from pydantic import Field
 
 from .bridge import Bridge
+from .images import MAX_SCALE, decode, default_scale, encode, screenshot
 from .pixels import MAX_SIDE, parse_color, resolve_pixels
 
 mcp = FastMCP("pixelorama")
 
 Side = Annotated[int, Field(ge=1, le=MAX_SIDE)]
 Index = Annotated[int, Field(ge=0)]
+Scale = Annotated[int, Field(ge=1, le=MAX_SCALE)]
 
 
 @mcp.tool()
@@ -58,6 +60,23 @@ def pixels_params(
     rows=None, legend=None, x=0, y=0, pixels=None, frame=None, layer=None
 ) -> dict:
     return {"pixels": resolve_pixels(pixels, rows, legend, x, y), "frame": frame, "layer": layer}
+
+
+@mcp.tool()
+def canvas_screenshot(
+    frame: Index | None = None, scale: Scale | None = None, grid: bool = False
+) -> list:
+    """Look at a frame with all its visible layers combined. Use it to check your work.
+
+    grid adds pixel lines and coordinates around the image; the project never changes. From
+    scale 4 up, transparent pixels show as a fine gray checkerboard, which is not part of the
+    drawing. By default the scale is the largest that keeps the image within 512 px."""
+    with Bridge() as bridge:
+        result = bridge.call("canvas_screenshot", {"frame": frame})
+    image = decode(result["png"])
+    scale = scale or default_scale(image)
+    caption = f"Frame {result['frame']}, {image.width}x{image.height} pixels, shown at {scale}x."
+    return [caption, Image(data=encode(screenshot(image, scale, grid)), format="png")]
 
 
 def main() -> None:

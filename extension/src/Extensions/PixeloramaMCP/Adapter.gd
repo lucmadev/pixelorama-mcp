@@ -103,3 +103,11 @@ func paint(
 	project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true, frame, layer))
 	project.undo_redo.commit_action()
 	return 1
+
+
+## Returns a PNG with every visible layer blended.
+func render_frame(frame: int) -> PackedByteArray:
+	var project := Global.current_project
+	var image := project.new_empty_image()
+	DrawingAlgos.blend_layers(image, project.frames[frame], Vector2i.ZERO, project)
+	return image.save_png_to_buffer()
