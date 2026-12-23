@@ -6,6 +6,7 @@ Needs a desktop session, GODOT, and PIXELORAMA if it is not in the default insta
 import ctypes
 import json
 import os
+import random
 import socket
 import subprocess
 import sys
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 from build import pack  # noqa: E402
+from pixelorama_mcp import commands  # noqa: E402, F401  Registers what call() runs.
 from pixelorama_mcp.bridge import Bridge  # noqa: E402
 
 DEFAULT_PIXELORAMA = Path(
@@ -26,13 +28,14 @@ DEFAULT_PIXELORAMA = Path(
 
 
 def free_port_pair() -> int:
+    """Random and even, so test runs at the same time don't pick overlapping pairs."""
     for _ in range(50):
+        port = random.randrange(20000, 40000, 2)
         with socket.socket() as first, socket.socket() as second:
-            first.bind(("127.0.0.1", 0))
-            port = first.getsockname()[1]
             try:
+                first.bind(("127.0.0.1", port))
                 second.bind(("127.0.0.1", port + 1))
-            except (OSError, OverflowError):
+            except OSError:
                 continue
             return port
     raise RuntimeError("no free ports")

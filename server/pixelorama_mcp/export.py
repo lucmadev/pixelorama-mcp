@@ -1,4 +1,4 @@
-"""Writes exports, only inside PIXELORAMA_MCP_EXPORT_DIR."""
+"""Files in the configured folders. Nothing is read or written outside them."""
 
 import os
 import re
@@ -12,17 +12,23 @@ _FORBIDDEN = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 _RESERVED = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])\s*(\.|$)", re.IGNORECASE)
 
 
-def resolve_target(filename: str) -> Path:
-    configured = os.environ.get("PIXELORAMA_MCP_EXPORT_DIR")
+EXPORT_DIR = "PIXELORAMA_MCP_EXPORT_DIR"
+
+
+def resolve_target(
+    filename: str, suffixes: tuple[str, ...] = (".png",), variable: str = EXPORT_DIR
+) -> Path:
+    configured = os.environ.get(variable)
     if not configured:
-        raise BridgeError("CONFIG", "PIXELORAMA_MCP_EXPORT_DIR is not set")
+        raise BridgeError("CONFIG", f"{variable} is not set")
     folder = Path(configured).resolve()
     if not folder.is_dir():
-        raise BridgeError("CONFIG", f"PIXELORAMA_MCP_EXPORT_DIR is not a folder: {folder}")
+        raise BridgeError("CONFIG", f"{variable} is not a folder: {folder}")
     if _FORBIDDEN.search(filename) or _RESERVED.match(filename):
         raise BridgeError("PATH_DENIED", f"{filename!r} must be a plain file name, without folders")
-    if not filename.lower().endswith(".png") or not filename[:-4].strip(" ."):
-        raise BridgeError("INVALID_PARAMS", "filename must end in .png")
+    stem, suffix = os.path.splitext(filename)
+    if suffix.lower() not in suffixes or not stem.strip(" ."):
+        raise BridgeError("INVALID_PARAMS", f"filename must end in {' or '.join(suffixes)}")
     return folder / filename
 
 

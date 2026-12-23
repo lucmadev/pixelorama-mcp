@@ -85,6 +85,32 @@ func set_layer(params: Dictionary) -> bool:
 	return true
 
 
+## Adds a group above a layer, and puts that layer and the count - 1 below it inside.
+func add_group(params: Dictionary) -> bool:
+	ExtensionsApi.project.add_new_layer(params.above, params.name, Global.LayerTypes.GROUP)
+	var layers := Global.current_project.layers
+	for i in range(params.above - params.count + 1, params.above + 1):
+		layers[i].parent = layers[params.above + 1]
+	return true
+
+
+func add_tag(params: Dictionary) -> bool:
+	var project := Global.current_project
+	var tags := project.animation_tags.duplicate()
+	tags.append(AnimationTag.new(params.name, Color.RED, params.from, params.to))
+	project.animation_tags = tags
+	return true
+
+
+## What the timeline shows for each layer, from the bottom up.
+func layer_labels(_params: Dictionary) -> Array:
+	var labels := []
+	for button in Global.animation_timeline.layer_vbox.get_children():
+		if not button.is_queued_for_deletion():
+			labels.push_front(button.label.text)
+	return labels
+
+
 ## The cel's pixels in canvas coordinates, by row. Invisible pixels all read #00000000.
 func cel_pixels(params: Dictionary) -> Array:
 	var project := Global.current_project

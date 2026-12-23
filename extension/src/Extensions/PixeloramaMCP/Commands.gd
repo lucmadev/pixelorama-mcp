@@ -18,9 +18,9 @@ var _handlers: Dictionary[String, Callable] = {
 	"palette_create": _palette_create,
 	"undo": _undo,
 }
-## Commands that must wait while the user is in the middle of an edit.
-var _mutating := [
-	"project_new", "pixels_set", "layer_add", "frame_add", "palette_create", "undo"
+## Commands that can run while the user is in the middle of an edit.
+var _read_only := [
+	"status", "canvas_screenshot"
 ]
 
 
@@ -35,7 +35,7 @@ static func failure(code: String, message: String) -> Dictionary:
 func run(method: String, params: Dictionary) -> Variant:
 	if not _handlers.has(method):
 		return failure("UNSUPPORTED", "unknown method: %s" % method)
-	if method in _mutating and _adapter.is_user_editing():
+	if not method in _read_only and _adapter.is_user_editing():
 		return failure("BUSY", "the user is in the middle of an edit; try again in a moment")
 	return _handlers[method].call(params)
 
@@ -58,8 +58,19 @@ func _project_new(params: Dictionary) -> Dictionary:
 	return success(_adapter.get_status().project)
 
 
-## pixels is a list of [x, y, "#rrggbbaa"]. All of it is checked before painting anything.
 func _pixels_set(params: Dictionary) -> Dictionary:
+	var edit := _parse_edit(params)
+	if edit.has("error"):
+		return edit
+	var edits: Array[Dictionary] = [edit]
+	var steps := _adapter.track(_adapter.paint.bind(edits))
+	return success(
+		{"frame": edit.frame, "layer": edit.layer, "painted": edit.points.size()}, steps
+	)
+
+
+## pixels is a list of [x, y, "#rrggbbaa"]. All of it is checked before painting anything.
+func _parse_edit(params: Dictionary) -> Dictionary:
 	var target := _resolve_cel(params)
 	if target.has("error"):
 		return target
@@ -92,12 +103,7 @@ func _pixels_set(params: Dictionary) -> Dictionary:
 			)
 		points.append(point)
 		colors.append(Color.html(pixel[2]))
-	var steps := _adapter.track(
-		_adapter.paint.bind(target.frame, target.layer, points, colors)
-	)
-	return success(
-		{"frame": target.frame, "layer": target.layer, "painted": points.size()}, steps
-	)
+	return target.merged({"points": points, "colors": colors})
 
 
 ## Scaling and the coordinate grid are added on the Python side.
@@ -120,7 +126,10 @@ func _layer_add(params: Dictionary) -> Dictionary:
 		name = ""
 	if not name is String:
 		return failure("INVALID_PARAMS", "name must be text")
-	var steps := _adapter.track(_adapter.add_layer.bind(above.index, name))
+	return _layer_position(_adapter.track(_adapter.add_layer.bind(above.index, name)))
+
+
+func _layer_position(steps: int) -> Dictionary:
 	var position := _adapter.get_position()
 	return success({"layer": position.current_layer, "layer_count": position.layer_count}, steps)
 
@@ -129,7 +138,10 @@ func _frame_add(params: Dictionary) -> Dictionary:
 	var after := _resolve_index(params, "after", "frame")
 	if after.has("error"):
 		return after
-	var steps := _adapter.track(_adapter.add_frame.bind(after.index))
+	return _frame_position(_adapter.track(_adapter.add_frame.bind(after.index)))
+
+
+func _frame_position(steps: int) -> Dictionary:
 	var position := _adapter.get_position()
 	return success({"frame": position.current_frame, "frame_count": position.frame_count}, steps)
 
@@ -148,7 +160,7 @@ func _palette_create(params: Dictionary) -> Dictionary:
 
 func _undo(params: Dictionary) -> Dictionary:
 	var steps: Variant = params.get("steps", 1)
-	if not _is_int(steps) or steps < 1 or steps > MAX_UNDO:
+	if not _is_step_count(steps):
 		return failure("INVALID_PARAMS", "steps must be from 1 to %s" % MAX_UNDO)
 	var force: bool = params.get("force", false) == true
 	if _adapter.has_user_changes() and not force:
@@ -190,6 +202,10 @@ func _resolve_index(params: Dictionary, key: String, kind: String) -> Dictionary
 ## JSON numbers can arrive as floats.
 func _is_int(value: Variant) -> bool:
 	return value is int or (value is float and value == floorf(value))
+
+
+func _is_step_count(value: Variant) -> bool:
+	return _is_int(value) and value >= 1 and value <= MAX_UNDO
 
 
 func _is_color(value: Variant) -> bool:

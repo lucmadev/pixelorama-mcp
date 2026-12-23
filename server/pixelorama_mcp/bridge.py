@@ -5,7 +5,7 @@ import os
 import socket
 from pathlib import Path
 
-PROTOCOL = 1
+PROTOCOL = 2
 DEFAULT_PORT = 8765
 TIMEOUT_SECONDS = 15
 
@@ -40,6 +40,15 @@ class Bridge:
         self._reader = self._socket.makefile("rb")
         try:
             self.call("auth", {"token": token, "protocol": PROTOCOL})
+        except BridgeError as error:
+            self.close()
+            if error.code == "UNSUPPORTED":
+                raise BridgeError(
+                    "UNSUPPORTED",
+                    f"{error.message}, but this server speaks protocol {PROTOCOL}. Install the "
+                    "extension and the server from the same release.",
+                ) from None
+            raise
         except BaseException:
             self.close()
             raise

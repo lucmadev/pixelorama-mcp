@@ -4,7 +4,7 @@ extends Node
 
 const Commands := preload("Commands.gd")
 
-const PROTOCOL := 1
+const PROTOCOL := 2
 const DEFAULT_PORT := 8765
 const TOKEN_DIR := "user://pixelorama_mcp"
 const TOKEN_PATH := TOKEN_DIR + "/token"
