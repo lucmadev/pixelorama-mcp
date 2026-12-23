@@ -2,11 +2,19 @@
 
 import base64
 import io
+import math
 
 from PIL import Image, ImageDraw, ImageFont
 
+from .pixels import invalid
+
 MAX_SCALE = 32
 DEFAULT_MAX_SIDE = 512
+MAX_OUTPUT_SIDE = 16384
+MAX_OUTPUT_PIXELS = 128 * 1024 * 1024
+_SHEET_MAX_SIDE = 1024
+_SHEET_GAP = 4
+_LABEL_HEIGHT = 14
 _CHECKER_MIN_SCALE = 4
 _CHECKER = ((150, 150, 150, 255), (180, 180, 180, 255))
 _LINE = (0, 0, 0, 90)
@@ -24,6 +32,17 @@ def encode(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
+def rgba_values(image: Image.Image) -> list[tuple[int, int, int, int]]:
+    """The pixels of an RGBA image, by row."""
+    channels = iter(image.tobytes())
+    return list(zip(channels, channels, channels, channels))
+
+
+def check_size(width: int, height: int, count: int = 1) -> None:
+    if max(width, height) > MAX_OUTPUT_SIDE or width * height * count > MAX_OUTPUT_PIXELS:
+        raise invalid(f"the result would be too big ({width}x{height}); use a smaller scale")
+
+
 def default_scale(image: Image.Image) -> int:
     return max(1, min(MAX_SCALE, DEFAULT_MAX_SIDE // max(image.size)))
 
@@ -38,6 +57,26 @@ def screenshot(image: Image.Image, scale: int, grid: bool) -> Image.Image:
     if scale >= _CHECKER_MIN_SCALE:
         result = Image.alpha_composite(_checkerboard(image.size, scale), result)
     return _add_grid(result, image.size, scale) if grid else result
+
+
+def contact_sheet(
+    frames: list[Image.Image], first: int, scale: int | None = None
+) -> tuple[Image.Image, int]:
+    """All the frames, numbered from first, and the scale used."""
+    columns = math.ceil(math.sqrt(len(frames)))
+    rows = math.ceil(len(frames) / columns)
+    width, height = frames[0].size
+    scale = scale or max(1, min(MAX_SCALE, _SHEET_MAX_SIDE // max(columns * width, rows * height)))
+    cell = (max(width * scale, 24) + _SHEET_GAP, height * scale + _LABEL_HEIGHT + _SHEET_GAP)
+    check_size(columns * cell[0], rows * cell[1])
+    sheet = Image.new("RGBA", (columns * cell[0], rows * cell[1]), _MARGIN_COLOR)
+    labels = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default()
+    for index, frame in enumerate(frames):
+        left, top = index % columns * cell[0], index // columns * cell[1]
+        labels.text((left + 2, top + 1), str(first + index), fill=_LABEL_COLOR, font=font)
+        sheet.paste(screenshot(frame, scale, grid=False), (left, top + _LABEL_HEIGHT))
+    return sheet, scale
 
 
 def _checkerboard(size: tuple[int, int], scale: int) -> Image.Image:

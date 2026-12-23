@@ -6,6 +6,7 @@ from .bridge import BridgeError
 
 MAX_SIDE = 256
 MAX_PALETTE = 64
+MAX_PIXELS = 512 * 512
 KEEP = "."
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 
@@ -84,6 +85,10 @@ def resolve_pixels(
         result = list_to_pixels(pixels)
     if not result:
         raise invalid("there are no pixels to paint")
-    if len(result) > MAX_SIDE * MAX_SIDE:
-        raise invalid(f"too many pixels: {len(result)}, the limit is {MAX_SIDE * MAX_SIDE}")
-    return result
+    return check_amount(result)
+
+
+def check_amount(pixels: list[Pixel]) -> list[Pixel]:
+    if len(pixels) > MAX_PIXELS:
+        raise invalid(f"too many pixels: {len(pixels)}, the limit is {MAX_PIXELS}")
+    return pixels
