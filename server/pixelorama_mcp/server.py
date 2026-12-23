@@ -10,8 +10,8 @@ mcp = FastMCP("pixelorama")
 _CEL = "Without frame or layer it uses the current one."
 
 _TOOLS = {
-    "control": "Check the connection, undo, and run several operations in one call.",
-    "project": "Create and describe Pixelorama projects. Frame and layer indices "
+    "control": "Check the connection, undo, redo, and run several operations in one call.",
+    "project": "Create, open, save and describe Pixelorama projects. Frame and layer indices "
     "start at 0, and layer 0 is the bottom one.",
     "view": f"Look at the drawing to check your work. {_CEL} From scale 4 up, transparent pixels "
     "show as a fine gray checkerboard, which is not part of the drawing.",

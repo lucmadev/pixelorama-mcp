@@ -74,6 +74,50 @@ func get_project_info(index: int) -> Dictionary:
 	)
 
 
+func list_projects() -> Array:
+	var projects := []
+	for i in Global.projects.size():
+		var project := Global.projects[i]
+		projects.append(
+			{
+				"index": i,
+				"name": project.name,
+				"width": project.size.x,
+				"height": project.size.y,
+				"unsaved_changes": project.has_changed,
+				"current": project == Global.current_project,
+			}
+		)
+	return projects
+
+
+func switch_project(index: int) -> void:
+	Global.tabs.current_tab = index
+
+
+## Opens the file in a new tab, or focuses it if it is already open. Returns whether it was,
+## or null if Pixelorama could not open it.
+func open_project(path: String) -> Variant:
+	for i in Global.projects.size():
+		if _is_same_file(Global.projects[i].save_path, path):
+			switch_project(i)
+			return true
+	var count := Global.projects.size()
+	# By default it reuses the current project if it is empty, along with its undo history.
+	OpenSave.open_pxo_file(path, false, false)
+	return false if Global.projects.size() == count + 1 else null
+
+
+func _is_same_file(a: String, b: String) -> bool:
+	if OS.get_name() == "Windows":
+		return a.simplify_path().to_lower() == b.simplify_path().to_lower()
+	return a.simplify_path() == b.simplify_path()
+
+
+func save_project(path: String) -> bool:
+	return OpenSave.save_pxo_file(path, false)
+
+
 func get_position() -> Dictionary:
 	var project := Global.current_project
 	return {
@@ -389,6 +433,29 @@ func undo(steps: int, force: bool) -> int:
 	history.redo_agent += mini(owned, undone)
 	history.redo_user += maxi(0, undone - owned)
 	return undone
+
+
+## Redoes only what undo() undid. Returns how many steps it redid.
+func redo(steps: int) -> int:
+	var project := Global.current_project
+	var history := _get_history()
+	var owned: int = history.agent_steps
+	var limit := mini(steps, history.redo_user + history.redo_agent)
+	var redone := 0
+	_is_agent_acting = true
+	while redone < limit and project.undo_redo.has_redo():
+		project.commit_redo()
+		redone += 1
+		if history.redo_user > 0:
+			history.redo_user -= 1
+			history.user_changed = true
+		else:
+			history.redo_agent -= 1
+			history.user_changed = false
+			owned += 1
+	_is_agent_acting = false
+	history.agent_steps = owned
+	return redone
 
 
 func _get_history() -> Dictionary:

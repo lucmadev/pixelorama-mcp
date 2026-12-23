@@ -12,6 +12,10 @@ var _adapter := Adapter.new()
 var _handlers: Dictionary[String, Callable] = {
 	"status": _status,
 	"project_new": _project_new,
+	"project_open": _project_open,
+	"project_save": _project_save,
+	"project_list": _project_list,
+	"project_switch": _project_switch,
 	"project_info": _project_info,
 	"pixels_set": _pixels_set,
 	"cels_paint": _cels_paint,
@@ -31,10 +35,11 @@ var _handlers: Dictionary[String, Callable] = {
 	"palette_list": _palette_list,
 	"palette_select": _palette_select,
 	"undo": _undo,
+	"redo": _redo,
 }
 ## Commands that can run while the user is in the middle of an edit.
 var _read_only := [
-	"status", "project_info", "canvas_screenshot", "cel_get_image", "palette_list"
+	"status", "project_list", "project_info", "canvas_screenshot", "cel_get_image", "palette_list"
 ]
 
 
@@ -69,6 +74,40 @@ func _project_new(params: Dictionary) -> Dictionary:
 	if not _is_color(fill):
 		return failure("INVALID_PARAMS", "fill_color must be a hex color")
 	_adapter.new_project(name, Vector2i(params.width, params.height), Color.html(fill))
+	return success(_adapter.get_status().project)
+
+
+## The Python server checks that the path is in its folder and that the file is a project.
+func _project_open(params: Dictionary) -> Dictionary:
+	var path: Variant = params.get("path")
+	if not _is_project_path(path) or not FileAccess.file_exists(path):
+		return failure("INVALID_PARAMS", "path must be an existing .pxo file")
+	var already_open: Variant = _adapter.open_project(path)
+	if already_open == null:
+		return failure("INVALID_FILE", "Pixelorama could not open the file")
+	return success(_adapter.get_status().project.merged({"already_open": already_open}))
+
+
+func _project_save(params: Dictionary) -> Dictionary:
+	var path: Variant = params.get("path")
+	if not _is_project_path(path):
+		return failure("INVALID_PARAMS", "path must be an absolute path to a .pxo file")
+	if not _adapter.save_project(path):
+		return failure("SAVE_FAILED", "Pixelorama could not save the file")
+	return success({})
+
+
+func _project_list(_params: Dictionary) -> Dictionary:
+	return success({"projects": _adapter.list_projects()})
+
+
+func _project_switch(params: Dictionary) -> Dictionary:
+	if params.get("project") == null:
+		return failure("INVALID_PARAMS", "project is missing")
+	var project := _resolve_project(params)
+	if project.has("error"):
+		return project
+	_adapter.switch_project(project.index)
 	return success(_adapter.get_status().project)
 
 
@@ -340,6 +379,13 @@ func _undo(params: Dictionary) -> Dictionary:
 	return success({"undone": _adapter.undo(int(steps), force)})
 
 
+func _redo(params: Dictionary) -> Dictionary:
+	var steps: Variant = params.get("steps", 1)
+	if not _is_step_count(steps):
+		return failure("INVALID_PARAMS", "steps must be from 1 to %s" % MAX_UNDO)
+	return success({"redone": _adapter.redo(int(steps))})
+
+
 ## Returns {frame, layer}, using the current cel for whatever is missing, or a failure.
 func _resolve_cel(params: Dictionary) -> Dictionary:
 	var frame := _resolve_index(params, "frame", "frame")
@@ -382,6 +428,10 @@ func _is_int(value: Variant) -> bool:
 
 func _is_step_count(value: Variant) -> bool:
 	return _is_int(value) and value >= 1 and value <= MAX_UNDO
+
+
+func _is_project_path(value: Variant) -> bool:
+	return value is String and value.is_absolute_path() and value.to_lower().ends_with(".pxo")
 
 
 func _is_color(value: Variant) -> bool:

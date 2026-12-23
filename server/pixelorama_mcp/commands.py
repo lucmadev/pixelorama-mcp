@@ -1,5 +1,6 @@
 """Every command the agent can run. Docstrings are what the agent reads."""
 
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from mcp.server.fastmcp import Image as Picture
@@ -10,7 +11,13 @@ from . import analysis, shapes
 from .animation import encode_animation, spritesheet
 from .bridge import BridgeError
 from .catalog import command, run_batch
-from .export import resolve_target, save
+from .export import (
+    check_overwrite,
+    check_project_file,
+    resolve_project,
+    resolve_target,
+    save,
+)
 from .images import (
     MAX_SCALE,
     check_size,
@@ -46,6 +53,48 @@ def project_new(
     return bridge.call("project_new", {
         "name": name, "width": width, "height": height, "fill_color": parse_color(fill_color),
     })
+
+
+@command("project", "open")
+def project_open(bridge: Any, filename: str) -> dict:
+    """Open a .pxo from the project folder in a new tab, or focus it if it is already open."""
+    target = resolve_project(filename)
+    check_project_file(target)
+    return bridge.call("project_open", {"path": target.as_posix()})
+
+
+@command("project", "save")
+def project_save(bridge: Any, filename: str | None = None, overwrite: bool = False) -> dict:
+    """Save the current project as a .pxo in the project folder. Without filename it uses the
+    project's own file. Replacing any file needs overwrite, and saves the user's edits too."""
+    if filename is None:
+        current = bridge.call("project_info")["path"]
+        if not current:
+            raise invalid("the project was never saved, so pass a filename")
+        target = resolve_project(Path(current).name)
+        if Path(current).resolve() != target:
+            raise BridgeError(
+                "PATH_DENIED", "the project's file is outside the project folder; pass a filename"
+            )
+    else:
+        target = resolve_project(filename)
+    check_overwrite(target, overwrite)
+    bridge.call("project_save", {"path": target.as_posix()})
+    if not target.is_file():
+        raise BridgeError("SAVE_FAILED", f"Pixelorama did not write {target}")
+    return {"path": str(target)}
+
+
+@command("project", "list")
+def project_list(bridge: Any) -> dict:
+    """List the open projects, and which have unsaved changes."""
+    return bridge.call("project_list")
+
+
+@command("project", "switch")
+def project_switch(bridge: Any, project: Index) -> dict:
+    """Focus an open project by its index in list."""
+    return bridge.call("project_switch", {"project": project})
 
 
 @command("project", "info")
@@ -423,6 +472,12 @@ def undo(bridge: Any, steps: Steps = 1, force: bool = False) -> dict:
     """Undo your latest changes, up to where they end. If the user edited after you it fails
     with USER_CHANGED; force also undoes the user's work, so ask them first."""
     return bridge.call("undo", {"steps": steps, "force": force})
+
+
+@command("control", "redo")
+def redo(bridge: Any, steps: Steps = 1) -> dict:
+    """Redo what you undid, unless something changed since."""
+    return bridge.call("redo", {"steps": steps})
 
 
 @command("control", "batch")

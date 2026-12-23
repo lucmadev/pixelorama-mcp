@@ -11,16 +11,18 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from PIL import Image
 
+
 TOOLS = {
-    "project", "view", "draw", "layer", "animation", "palette", "io", "control", "quality",
+    "control", "project", "view", "draw", "layer", "animation", "palette", "io", "quality",
 }
 
 
-def test_draw_look_fix_and_export(app, tmp_path):
+def test_draw_look_fix_animate_and_export(app, tmp_path):
     env = {
         "PIXELORAMA_MCP_PORT": str(app.port),
         "PIXELORAMA_MCP_TOKEN_FILE": str(app.token_file),
         "PIXELORAMA_MCP_EXPORT_DIR": str(tmp_path),
+        "PIXELORAMA_MCP_PROJECT_DIR": str(tmp_path),
     }
     server = StdioServerParameters(
         command=sys.executable, args=["-m", "pixelorama_mcp.server"], env=dict(os.environ) | env
@@ -36,16 +38,17 @@ def test_draw_look_fix_and_export(app, tmp_path):
                 assert not result.isError, result.content
                 return result.content
 
+            async def read(tool, action, **arguments):
+                return json.loads((await call(tool, action, **arguments))[0].text)
+
             await call("project", "new", name="mcp", width=16, height=16)
-            batch = [
-                {"tool": "layer", "action": "add", "name": "fill"},
-                {"tool": "draw", "action": "pixels_set", "rows": ["ab"],
-                 "legend": {"a": "#ff0000", "b": "#00ff00"}},
+            summary = await read("control", "batch", operations=[
+                {"tool": "layer", "action": "add", "name": "ball"},
+                {"tool": "draw", "action": "ellipse", "rect": [0, 0, 6, 6], "color": "#ff0000",
+                 "filled": True},
                 {"tool": "draw", "action": "pixels_set", "pixels": [[99, 0, "#ff0000"]]},
                 {"tool": "layer", "action": "add"},
-                {"tool": "layer", "action": "add"},
-            ]
-            summary = json.loads((await call("control", "batch", operations=batch))[0].text)
+            ])
             assert summary["completed"] == 2 and summary["undo_steps"] == 2
             assert summary["failed"]["index"] == 2
             assert summary["failed"]["code"] == "OUT_OF_RANGE"
@@ -54,19 +57,34 @@ def test_draw_look_fix_and_export(app, tmp_path):
             assert picture.mimeType == "image/png"
             assert Image.open(io.BytesIO(base64.b64decode(picture.data))).width > 512
 
-            await call("draw", "pixels_set", pixels=[[1, 0, "#0000ff"]])
-            await call("io", "export_image", filename="mcp.png")
-            await call("control", "undo", steps=3)
-            status = json.loads((await call("control", "status"))[0].text)
-            assert len(status["project"]["layers"]) == 1
+            # A ball that moves right over 4 frames.
+            for step in range(1, 4):
+                await call("animation", "frame_duplicate")
+                await call("animation", "cel_clear")
+                await call("draw", "ellipse", rect=[step * 3, 0, 6, 6], color="#ff0000",
+                           filled=True)
+            await call("animation", "set_fps", fps=10)
+            await call("view", "contact_sheet")
+            await call("io", "export_animation", filename="mcp.gif", scale=2)
+            await call("io", "export_spritesheet", filename="mcp.png")
+            await call("project", "save", filename="mcp.pxo")
 
+            await call("control", "undo", steps=11)
+            status = await read("control", "status")
+            assert len(status["project"]["layers"]) == status["project"]["frame_count"] == 1
+
+            for arguments in ({"action": "add", "to": 1}, {"action": "nope"}, {}):
+                assert (await session.call_tool("layer", arguments)).isError
             error = await session.call_tool(
                 "draw", {"action": "pixels_set", "pixels": [[-1, 0, "#ff0000"]]}
             )
             assert error.isError and "OUT_OF_RANGE" in error.content[0].text
 
     asyncio.run(asyncio.wait_for(session_steps(), 40))
-    image = Image.open(tmp_path / "mcp.png")
-    assert image.size == (16, 16)
-    assert image.getpixel((0, 0)) == (255, 0, 0, 255)
-    assert image.getpixel((1, 0)) == (0, 0, 255, 255)
+    sheet = Image.open(tmp_path / "mcp.png")
+    assert sheet.size == (64, 16)
+    boxes = [sheet.crop((i * 16, 0, i * 16 + 16, 16)).getbbox() for i in range(4)]
+    assert boxes == [(i * 3, 0, i * 3 + 6, 6) for i in range(4)]
+    animation = Image.open(tmp_path / "mcp.gif")
+    assert (animation.n_frames, animation.size, animation.info["duration"]) == (4, (32, 32), 100)
+    assert (tmp_path / "mcp.pxo").is_file()

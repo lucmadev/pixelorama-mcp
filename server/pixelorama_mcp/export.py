@@ -1,8 +1,10 @@
 """Files in the configured folders. Nothing is read or written outside them."""
 
+import json
 import os
 import re
 import tempfile
+import zipfile
 from pathlib import Path
 
 from .bridge import BridgeError
@@ -13,6 +15,8 @@ _RESERVED = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])\s*(\.|$)", re.IGNOR
 
 
 EXPORT_DIR = "PIXELORAMA_MCP_EXPORT_DIR"
+PROJECT_DIR = "PIXELORAMA_MCP_PROJECT_DIR"
+MAX_PROJECT_JSON = 64 * 1024 * 1024
 
 
 def resolve_target(
@@ -30,6 +34,40 @@ def resolve_target(
     if suffix.lower() not in suffixes or not stem.strip(" ."):
         raise BridgeError("INVALID_PARAMS", f"filename must end in {' or '.join(suffixes)}")
     return folder / filename
+
+
+def resolve_project(filename: str) -> Path:
+    """Pixelorama reads and writes this file itself, so a link must not lead it elsewhere."""
+    target = resolve_target(filename, (".pxo",), PROJECT_DIR)
+    if target.is_symlink() or target.resolve().parent != target.parent:
+        raise BridgeError("PATH_DENIED", f"{filename!r} is a link")
+    return target
+
+
+def check_overwrite(target: Path, overwrite: bool) -> None:
+    if target.exists() and not (overwrite and target.is_file()):
+        raise BridgeError(
+            "FILE_EXISTS", f"{target.name} already exists; pass overwrite to replace it"
+        )
+
+
+def check_project_file(target: Path) -> None:
+    """Pixelorama shows a dialog or opens half a project when the file is damaged."""
+    if not target.is_file():
+        raise BridgeError("FILE_NOT_FOUND", f"there is no {target.name} in {target.parent}")
+    try:
+        with zipfile.ZipFile(target) as archive:
+            if archive.getinfo("data.json").file_size > MAX_PROJECT_JSON:
+                raise ValueError("data.json is too big")
+            if damaged := archive.testzip():
+                raise ValueError(f"{damaged} is damaged")
+            data = json.loads(archive.read("data.json"))
+        if not data["frames"] or not data["layers"] or min(data["size_x"], data["size_y"]) < 1:
+            raise ValueError("it has no frames, layers or size")
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, zipfile.BadZipFile) as error:
+        raise BridgeError(
+            "INVALID_FILE", f"{target.name} is not a project this version can open ({error})"
+        ) from None
 
 
 def save(data: bytes, target: Path, overwrite: bool) -> None:
