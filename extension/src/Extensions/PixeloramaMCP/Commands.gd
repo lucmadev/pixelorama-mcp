@@ -13,7 +13,9 @@ var _handlers: Dictionary[String, Callable] = {
 	"project_new": _project_new,
 	"project_info": _project_info,
 	"pixels_set": _pixels_set,
+	"cels_paint": _cels_paint,
 	"canvas_screenshot": _canvas_screenshot,
+	"cel_get_image": _cel_get_image,
 	"layer_add": _layer_add,
 	"layer_remove": _layer_remove,
 	"layer_rename": _layer_rename,
@@ -21,11 +23,13 @@ var _handlers: Dictionary[String, Callable] = {
 	"layer_set_visible": _layer_set_visible,
 	"frame_add": _frame_add,
 	"palette_create": _palette_create,
+	"palette_list": _palette_list,
+	"palette_select": _palette_select,
 	"undo": _undo,
 }
 ## Commands that can run while the user is in the middle of an edit.
 var _read_only := [
-	"status", "project_info", "canvas_screenshot"
+	"status", "project_info", "canvas_screenshot", "cel_get_image", "palette_list"
 ]
 
 
@@ -96,6 +100,25 @@ func _pixels_set(params: Dictionary) -> Dictionary:
 	)
 
 
+## Paints several cels as one undo step. Each one has the parameters of pixels_set.
+func _cels_paint(params: Dictionary) -> Dictionary:
+	var cels: Variant = params.get("cels")
+	if not cels is Array or cels.is_empty():
+		return failure("INVALID_PARAMS", "cels must be a non-empty list")
+	var edits: Array[Dictionary] = []
+	var painted := 0
+	for cel: Variant in cels:
+		if not cel is Dictionary:
+			return failure("INVALID_PARAMS", "each cel must be an object")
+		var edit := _parse_edit(cel)
+		if edit.has("error"):
+			return edit
+		edits.append(edit)
+		painted += edit.points.size()
+	var steps := _adapter.track(_adapter.paint.bind(edits))
+	return success({"cels": edits.size(), "painted": painted}, steps)
+
+
 ## pixels is a list of [x, y, "#rrggbbaa"]. All of it is checked before painting anything.
 func _parse_edit(params: Dictionary) -> Dictionary:
 	var target := _resolve_cel(params)
@@ -142,6 +165,16 @@ func _canvas_screenshot(params: Dictionary) -> Dictionary:
 	if png.is_empty():
 		return failure("INTERNAL", "Pixelorama could not render the frame")
 	return success({"frame": frame.index, "png": Marshalls.raw_to_base64(png)})
+
+
+func _cel_get_image(params: Dictionary) -> Dictionary:
+	var target := _resolve_cel(params)
+	if target.has("error"):
+		return target
+	var png := _adapter.get_cel_image(target.frame, target.layer)
+	if png.is_empty():
+		return failure("WRONG_CEL_TYPE", "layer %s is not a pixel layer" % target.layer)
+	return success(target.merged({"png": Marshalls.raw_to_base64(png)}))
 
 
 func _layer_add(params: Dictionary) -> Dictionary:
@@ -233,6 +266,29 @@ func _palette_create(params: Dictionary) -> Dictionary:
 	if not colors.all(_is_color):
 		return failure("INVALID_PARAMS", "colors must be hex colors")
 	return success({"name": _adapter.create_palette(name, colors)})
+
+
+func _palette_list(params: Dictionary) -> Dictionary:
+	var name: Variant = params.get("name")
+	if name == null:
+		return success(_adapter.list_palettes(""))
+	return success(_adapter.list_palettes(name)) if _is_palette(name) else _no_palette(name)
+
+
+func _palette_select(params: Dictionary) -> Dictionary:
+	var name: Variant = params.get("name")
+	if not _is_palette(name):
+		return _no_palette(name)
+	_adapter.select_palette(name)
+	return success({"name": name})
+
+
+func _is_palette(name: Variant) -> bool:
+	return name is String and not name.is_empty() and _adapter.has_palette(name)
+
+
+func _no_palette(name: Variant) -> Dictionary:
+	return failure("INVALID_PARAMS", "there is no palette named %s" % JSON.stringify(name))
 
 
 func _undo(params: Dictionary) -> Dictionary:

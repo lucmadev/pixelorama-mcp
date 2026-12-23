@@ -48,6 +48,9 @@ def test_batch_counts_only_steps_that_can_be_undone():
         {"tool": "palette", "action": "create"},
         DRAW | {"rows": "aa", "legend": {"a": "#000000"}},
         DRAW | {"pixels": [[0, 0, "red"]]},
+        {"tool": "draw", "action": "line", "start": [0], "end": [1, 1], "color": "#000000"},
+        {"tool": "draw", "action": "ellipse", "rect": [0, 0, 0, 4], "color": "#000000"},
+        {"tool": "draw", "action": "ellipse", "rect": [8, 0, 4, 4], "color": "#000000"},
     ],
 )
 def test_batch_stops_at_the_first_error(bad):
@@ -62,6 +65,16 @@ def test_batch_leaves_the_operations_as_they_were():
     assert operation == dict(LAYER, name="x")
 
 
+def test_shapes_are_cut_at_the_canvas():
+    bridge = FakeBridge()
+    execute(bridge, "draw", "rectangle", {
+        "rect": [-2, -2, 4, 4], "color": "#ff0000", "filled": True,
+    })
+    method, params = bridge.calls[-1]
+    assert method == "pixels_set"
+    assert sorted(params["pixels"]) == [(x, y, "#ff0000ff") for x in (0, 1) for y in (0, 1)]
+
+
 def test_parameters_of_another_action_are_rejected():
     with pytest.raises(BridgeError) as error:
         execute(FakeBridge(), "layer", "add", {"to": 1})
@@ -71,7 +84,7 @@ def test_parameters_of_another_action_are_rejected():
 def test_tools_describe_every_action():
     tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
     assert set(tools) == {
-        "control", "project", "view", "draw", "layer", "animation", "palette", "io",
+        "control", "project", "view", "draw", "layer", "animation", "palette", "io", "quality",
     }
     total = 0
     for tool in tools.values():
@@ -80,5 +93,5 @@ def test_tools_describe_every_action():
         assert tool.inputSchema["required"] == ["action"]
         assert all(f"- {action}(" in tool.description for action in actions)
         total += len(actions)
-    assert total == 16
+    assert total == 30
     assert "add(name?, above?)" in tools["layer"].description

@@ -108,6 +108,20 @@ func new_project(name: String, size: Vector2i, fill: Color) -> void:
 	ExtensionsApi.project.current_project = project
 
 
+## Returns the cel as a PNG the size of the canvas, or an empty array if it has no pixels.
+func get_cel_image(frame: int, layer: int) -> PackedByteArray:
+	var project := Global.current_project
+	var cel := project.frames[frame].cels[layer]
+	if not cel is PixelCel:
+		return PackedByteArray()
+	var pixels := Image.new()
+	pixels.copy_from(cel.get_image())
+	pixels.convert(Image.FORMAT_RGBA8)
+	var image := Image.create(project.size.x, project.size.y, false, Image.FORMAT_RGBA8)
+	image.blit_rect(pixels, Rect2i(Vector2i.ZERO, pixels.get_size()), cel.offset)
+	return image.save_png_to_buffer()
+
+
 ## Returns [code, message] if the cel can't be painted, or an empty array.
 func get_paint_problem(frame: int, layer: int) -> Array:
 	var project := Global.current_project
@@ -290,6 +304,34 @@ func create_palette(name: String, colors: Array) -> String:
 	var data := {"colors": entries, "width": 8, "height": ceili(colors.size() / 8.0)}
 	ExtensionsApi.palette.create_palette_from_data(name, data, false)
 	return Palettes.current_palette.name
+
+
+func has_palette(name: String) -> bool:
+	return Palettes.does_palette_exist(name)
+
+
+func select_palette(name: String) -> void:
+	Palettes.select_palette(name)
+
+
+## Lists the palettes and the colors of the one with that name, or of the current one.
+func list_palettes(name: String) -> Dictionary:
+	var project := Global.current_project
+	var palette := Palettes.current_palette
+	if not name.is_empty():
+		palette = Palettes.palettes.get(name, project.palettes.get(name))
+	var colors := []
+	if palette != null:
+		var indices := palette.colors.keys()
+		indices.sort()
+		for index: int in indices:
+			colors.append("#" + palette.colors[index].color.to_html())
+	return {
+		"project": project.palettes.keys(),
+		"global": Palettes.palettes.keys(),
+		"current": palette.name if palette != null else null,
+		"colors": colors,
+	}
 
 
 ## Runs an edit of ours and returns how many undo steps it created.

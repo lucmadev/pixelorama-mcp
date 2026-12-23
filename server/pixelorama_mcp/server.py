@@ -23,6 +23,7 @@ _TOOLS = {
     "palette": "Manage color palettes.",
     "io": "Export to the configured folder, with visible layers combined. filename has no "
     "folders. Replacing a file needs overwrite.",
+    "quality": f"Check the drawing for common pixel art problems. It changes nothing. {_CEL}",
 }
 
 for _name, _intro in _TOOLS.items():

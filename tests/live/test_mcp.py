@@ -12,7 +12,7 @@ from mcp.client.stdio import stdio_client
 from PIL import Image
 
 TOOLS = {
-    "project", "view", "draw", "layer", "animation", "palette", "io", "control",
+    "project", "view", "draw", "layer", "animation", "palette", "io", "control", "quality",
 }
 
 
