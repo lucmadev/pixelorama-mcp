@@ -93,5 +93,5 @@ def test_tools_describe_every_action():
         assert tool.inputSchema["required"] == ["action"]
         assert all(f"- {action}(" in tool.description for action in actions)
         total += len(actions)
-    assert total == 30
+    assert total == 38
     assert "add(name?, above?)" in tools["layer"].description

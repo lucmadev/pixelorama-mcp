@@ -6,6 +6,7 @@ const Adapter := preload("Adapter.gd")
 const MAX_SIDE := 256
 const MAX_UNDO := 50
 const MAX_COLORS := 64
+const MAX_FPS := 144
 
 var _adapter := Adapter.new()
 var _handlers: Dictionary[String, Callable] = {
@@ -22,6 +23,10 @@ var _handlers: Dictionary[String, Callable] = {
 	"layer_move": _layer_move,
 	"layer_set_visible": _layer_set_visible,
 	"frame_add": _frame_add,
+	"frame_duplicate": _frame_duplicate,
+	"frame_remove": _frame_remove,
+	"frame_select": _frame_select,
+	"animation_set_fps": _animation_set_fps,
 	"palette_create": _palette_create,
 	"palette_list": _palette_list,
 	"palette_select": _palette_select,
@@ -251,9 +256,40 @@ func _frame_add(params: Dictionary) -> Dictionary:
 	return _frame_position(_adapter.track(_adapter.add_frame.bind(after.index)))
 
 
+func _frame_duplicate(params: Dictionary) -> Dictionary:
+	var frame := _resolve_index(params, "frame", "frame")
+	if frame.has("error"):
+		return frame
+	return _frame_position(_adapter.track(_adapter.duplicate_frame.bind(frame.index)))
+
+
+func _frame_remove(params: Dictionary) -> Dictionary:
+	var frame := _require_index(params, "frame", "frame")
+	if frame.has("error"):
+		return frame
+	if _adapter.get_position().frame_count == 1:
+		return failure("INVALID_PARAMS", "a project needs at least one frame")
+	return _frame_position(_adapter.track(_adapter.remove_frame.bind(frame.index)))
+
+
+func _frame_select(params: Dictionary) -> Dictionary:
+	var target := _resolve_cel(params)
+	if target.has("error"):
+		return target
+	_adapter.select_cel(target.frame, target.layer)
+	return success(target)
+
+
 func _frame_position(steps: int) -> Dictionary:
 	var position := _adapter.get_position()
 	return success({"frame": position.current_frame, "frame_count": position.frame_count}, steps)
+
+
+func _animation_set_fps(params: Dictionary) -> Dictionary:
+	var fps: Variant = params.get("fps")
+	if not (fps is float or fps is int) or fps < 1 or fps > MAX_FPS:
+		return failure("INVALID_PARAMS", "fps must be from 1 to %s" % MAX_FPS)
+	return success({"fps": _adapter.set_fps(fps)})
 
 
 func _palette_create(params: Dictionary) -> Dictionary:

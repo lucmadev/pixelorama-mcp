@@ -291,8 +291,24 @@ func add_frame(after: int) -> void:
 	select_cel(after + 1, Global.current_project.current_layer)
 
 
+func duplicate_frame(frame: int) -> void:
+	Global.animation_timeline.copy_frames([frame], -1, false)
+	select_cel(frame + 1, Global.current_project.current_layer)
+
+
+func remove_frame(frame: int) -> void:
+	Global.animation_timeline.delete_frames(PackedInt32Array([frame]))
+
+
 func select_cel(frame: int, layer: int) -> void:
 	ExtensionsApi.project.select_cels([[frame, layer]])
+
+
+## Pixelorama keeps the speed out of the undo history.
+func set_fps(fps: float) -> float:
+	Global.animation_timeline.fps_spinbox.value = fps
+	Global.current_project.has_changed = true
+	return Global.current_project.fps
 
 
 ## Creates a project palette, which is not saved among the user's global ones. Pixelorama

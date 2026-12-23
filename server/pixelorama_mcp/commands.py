@@ -7,10 +7,20 @@ from PIL import Image
 from pydantic import Field
 
 from . import analysis, shapes
+from .animation import encode_animation, spritesheet
 from .bridge import BridgeError
 from .catalog import command, run_batch
 from .export import resolve_target, save
-from .images import MAX_SCALE, check_size, decode, default_scale, encode, screenshot, upscale
+from .images import (
+    MAX_SCALE,
+    check_size,
+    contact_sheet,
+    decode,
+    default_scale,
+    encode,
+    screenshot,
+    upscale,
+)
 from .pixels import MAX_SIDE, check_amount, invalid, parse_color, parse_palette, resolve_pixels
 
 Index = Annotated[int, Field(ge=0)]
@@ -22,6 +32,7 @@ Position = Annotated[list[Coordinate], Field(min_length=2, max_length=2)]
 Rect = Annotated[list[Coordinate], Field(min_length=4, max_length=4)]
 
 MAX_LISTED = 50
+MAX_FRAMES = 256
 
 
 # Project
@@ -79,6 +90,17 @@ def view_pixels(
     return {
         "frame": result["frame"], "layer": result["layer"], **analysis.read_grid(image, area)
     }
+
+
+@command("view", "contact_sheet")
+def view_contact_sheet(
+    bridge: Any, first: Index | None = None, last: Index | None = None, scale: Scale | None = None
+) -> list:
+    """See all the frames, or from first to last, numbered in one image."""
+    frames = _frame_range(bridge.call("project_info"), first, last, None)
+    sheet, scale = contact_sheet(_render(bridge, frames), frames[0], scale)
+    caption = f"Frames {frames[0]} to {frames[-1]}, shown at {scale}x."
+    return [caption, Picture(data=encode(sheet), format="png")]
 
 
 @command("view", "colors")
@@ -262,6 +284,43 @@ def frame_add(bridge: Any, after: Index | None = None) -> dict:
     return bridge.call("frame_add", {"after": after})
 
 
+@command("animation", "frame_duplicate", batch=True)
+def frame_duplicate(bridge: Any, frame: Index | None = None) -> dict:
+    """Copy a frame with its drawing right after it, and select the copy."""
+    return bridge.call("frame_duplicate", {"frame": frame})
+
+
+@command("animation", "frame_remove", batch=True)
+def frame_remove(bridge: Any, frame: Index) -> dict:
+    """Remove a frame."""
+    return bridge.call("frame_remove", {"frame": frame})
+
+
+@command("animation", "frame_select", batch=True)
+def frame_select(bridge: Any, frame: Index, layer: Index | None = None) -> dict:
+    """Make a frame current, and a layer if given."""
+    return bridge.call("frame_select", {"frame": frame, "layer": layer})
+
+
+@command("animation", "cel_clear", batch=True)
+def cel_clear(bridge: Any, frame: Index | None = None, layer: Index | None = None) -> dict:
+    """Erase everything in one layer of one frame."""
+    result, image = _read_cel(bridge, frame, layer)
+    width = image.width
+    points = [
+        (i % width, i // width)
+        for i, color in enumerate(analysis.visible_colors(image))
+        if color[3]
+    ]
+    return _paint_points(bridge, points, "transparent", result["frame"], result["layer"])
+
+
+@command("animation", "set_fps", batch=True)
+def set_fps(bridge: Any, fps: Annotated[float, Field(ge=1, le=144)]) -> dict:
+    """Set the frames per second. undo does not revert it."""
+    return bridge.call("animation_set_fps", {"fps": fps})
+
+
 # Palettes
 
 
@@ -305,6 +364,49 @@ def export_image(
     return {
         "path": str(target), "frame": result["frame"], "width": image.width, "height": image.height,
     }
+
+
+@command("io", "export_spritesheet")
+def export_spritesheet(
+    bridge: Any,
+    filename: str,
+    columns: Annotated[int, Field(ge=1)] | None = None,
+    tag: str | None = None,
+    scale: Scale = 1,
+    overwrite: bool = False,
+) -> dict:
+    """Export the frames, or those of a tag, to one .png, by default in a single row."""
+    target = resolve_target(filename)
+    frames = _frame_range(bridge.call("project_info"), None, None, tag)
+    sheet = spritesheet(_render(bridge, frames), columns, scale)
+    save(encode(sheet), target, overwrite)
+    columns = min(columns or len(frames), len(frames))
+    return {
+        "path": str(target), "frames": len(frames), "columns": columns,
+        "width": sheet.width, "height": sheet.height,
+    }
+
+
+@command("io", "export_animation")
+def export_animation(
+    bridge: Any,
+    filename: str,
+    tag: str | None = None,
+    scale: Scale = 1,
+    overwrite: bool = False,
+) -> dict:
+    """Export the frames, or those of a tag, as a looping .gif or .apng. notes says what the
+    format could not keep."""
+    target = resolve_target(filename, (".gif", ".apng"))
+    info = bridge.call("project_info")
+    frames = _frame_range(info, None, None, tag)
+    durations = [1000 / info["fps"] * info["frame_durations"][frame] for frame in frames]
+    data, notes = encode_animation(
+        _render(bridge, frames), durations, target.suffix.lower()[1:], scale
+    )
+    save(data, target, overwrite)
+    result = {"path": str(target), "frames": len(frames), "milliseconds": round(sum(durations))}
+    return result | ({"notes": notes} if notes else {})
 
 
 # Control
@@ -410,6 +512,29 @@ def _read_all(
         for f in range(len(info["frame_durations"]))
         for l in layers
     ]
+
+
+def _render(bridge: Any, frames: range) -> list[Image.Image]:
+    return [decode(bridge.call("canvas_screenshot", {"frame": f})["png"]) for f in frames]
+
+
+def _frame_range(info: dict, first: int | None, last: int | None, tag: str | None) -> range:
+    count = len(info["frame_durations"])
+    if tag is not None:
+        found = next((entry for entry in info["tags"] if entry["name"] == tag), None)
+        if not found:
+            names = ", ".join(entry["name"] for entry in info["tags"]) or "none"
+            raise invalid(f"there is no tag {tag!r}; the project has: {names}")
+        first, last = found["first"], found["last"]
+    first = 0 if first is None else first
+    last = count - 1 if last is None else last
+    if not first <= last < count:
+        raise BridgeError(
+            "OUT_OF_RANGE", f"frames {first} to {last} are not valid; there are {count}"
+        )
+    if last - first >= MAX_FRAMES:
+        raise invalid(f"too many frames: {last - first + 1}, the limit is {MAX_FRAMES}")
+    return range(first, last + 1)
 
 
 def _check_rect(rect: list[int]) -> tuple[int, int, int, int]:
