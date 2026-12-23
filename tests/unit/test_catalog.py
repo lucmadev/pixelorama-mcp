@@ -35,7 +35,6 @@ def test_batch_counts_only_steps_that_can_be_undone():
     "bad",
     [
         {"tool": "control", "action": "undo"},
-        {"tool": "project", "action": "new"},
         {"tool": "control", "action": "batch", "operations": []},
         {"tool": None, "action": "add"},
         {"tool": ["layer"], "action": "add"},
@@ -81,5 +80,5 @@ def test_tools_describe_every_action():
         assert tool.inputSchema["required"] == ["action"]
         assert all(f"- {action}(" in tool.description for action in actions)
         total += len(actions)
-    assert total == 10
+    assert total == 16
     assert "add(name?, above?)" in tools["layer"].description

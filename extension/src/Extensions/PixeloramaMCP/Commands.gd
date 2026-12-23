@@ -11,16 +11,21 @@ var _adapter := Adapter.new()
 var _handlers: Dictionary[String, Callable] = {
 	"status": _status,
 	"project_new": _project_new,
+	"project_info": _project_info,
 	"pixels_set": _pixels_set,
 	"canvas_screenshot": _canvas_screenshot,
 	"layer_add": _layer_add,
+	"layer_remove": _layer_remove,
+	"layer_rename": _layer_rename,
+	"layer_move": _layer_move,
+	"layer_set_visible": _layer_set_visible,
 	"frame_add": _frame_add,
 	"palette_create": _palette_create,
 	"undo": _undo,
 }
 ## Commands that can run while the user is in the middle of an edit.
 var _read_only := [
-	"status", "canvas_screenshot"
+	"status", "project_info", "canvas_screenshot"
 ]
 
 
@@ -56,6 +61,28 @@ func _project_new(params: Dictionary) -> Dictionary:
 		return failure("INVALID_PARAMS", "fill_color must be a hex color")
 	_adapter.new_project(name, Vector2i(params.width, params.height), Color.html(fill))
 	return success(_adapter.get_status().project)
+
+
+func _project_info(params: Dictionary) -> Dictionary:
+	var project := _resolve_project(params)
+	if project.has("error"):
+		return project
+	return success(_adapter.get_project_info(project.index))
+
+
+func _resolve_project(params: Dictionary) -> Dictionary:
+	var index: Variant = params.get("project")
+	if index == null:
+		return {"index": _adapter.get_project_index()}
+	if not _is_int(index):
+		return failure("INVALID_PARAMS", "project must be an integer")
+	var count := _adapter.get_project_count()
+	if index < 0 or index >= count:
+		return failure(
+			"OUT_OF_RANGE",
+			"project %s does not exist; there are %s (0 to %s)" % [int(index), count, count - 1]
+		)
+	return {"index": int(index)}
 
 
 func _pixels_set(params: Dictionary) -> Dictionary:
@@ -129,6 +156,56 @@ func _layer_add(params: Dictionary) -> Dictionary:
 	return _layer_position(_adapter.track(_adapter.add_layer.bind(above.index, name)))
 
 
+func _layer_remove(params: Dictionary) -> Dictionary:
+	var layer := _require_index(params, "layer", "layer")
+	if layer.has("error"):
+		return layer
+	var problem := _adapter.get_remove_problem(layer.index)
+	if not problem.is_empty():
+		return failure(problem[0], problem[1])
+	var steps := _adapter.track(_adapter.remove_layer.bind(layer.index))
+	return _layer_position(steps)
+
+
+func _layer_rename(params: Dictionary) -> Dictionary:
+	var layer := _require_index(params, "layer", "layer")
+	if layer.has("error"):
+		return layer
+	var name: Variant = params.get("name")
+	if not name is String or name.strip_edges().is_empty():
+		return failure("INVALID_PARAMS", "name must be non-empty text")
+	var steps := _adapter.track(_adapter.rename_layer.bind(layer.index, name))
+	return success({"layer": layer.index, "name": name}, steps)
+
+
+func _layer_move(params: Dictionary) -> Dictionary:
+	var layer := _require_index(params, "layer", "layer")
+	if layer.has("error"):
+		return layer
+	var to := _require_index(params, "to", "layer")
+	if to.has("error"):
+		return to
+	var child_count := _adapter.get_child_count(layer.index)
+	if to.index < child_count:
+		return failure(
+			"OUT_OF_RANGE",
+			"the group has %s layers below it, so its lowest index is %s" % [child_count, child_count]
+		)
+	var steps := _adapter.track(_adapter.move_layer.bind(layer.index, to.index))
+	return success({"layer": to.index}, steps)
+
+
+func _layer_set_visible(params: Dictionary) -> Dictionary:
+	var layer := _require_index(params, "layer", "layer")
+	if layer.has("error"):
+		return layer
+	var visible: Variant = params.get("visible")
+	if not visible is bool:
+		return failure("INVALID_PARAMS", "visible must be true or false")
+	var steps := _adapter.track(_adapter.set_layer_visible.bind(layer.index, visible))
+	return success({"layer": layer.index, "visible": visible}, steps)
+
+
 func _layer_position(steps: int) -> Dictionary:
 	var position := _adapter.get_position()
 	return success({"layer": position.current_layer, "layer_count": position.layer_count}, steps)
@@ -180,6 +257,13 @@ func _resolve_cel(params: Dictionary) -> Dictionary:
 	if layer.has("error"):
 		return layer
 	return {"frame": frame.index, "layer": layer.index}
+
+
+## Like _resolve_index, but without a default.
+func _require_index(params: Dictionary, key: String, kind: String) -> Dictionary:
+	if params.get(key) == null:
+		return failure("INVALID_PARAMS", "%s is missing" % key)
+	return _resolve_index(params, key, kind)
 
 
 ## Returns {index} for the frame or layer that params[key] names, or a failure.

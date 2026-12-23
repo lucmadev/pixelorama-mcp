@@ -29,6 +29,12 @@ def project_new(
     })
 
 
+@command("project", "info")
+def project_info(bridge: Any, project: Index | None = None) -> dict:
+    """Describe a project: size, layers, frame durations, FPS, tags and palettes."""
+    return bridge.call("project_info", {"project": project})
+
+
 # View
 
 
@@ -66,11 +72,41 @@ def draw_pixels_set(
 # Layers
 
 
+@command("layer", "list")
+def layer_list(bridge: Any) -> dict:
+    """List the layers with type, visibility, lock, opacity and parent group."""
+    return {"layers": bridge.call("project_info")["layers"]}
+
+
 @command("layer", "add", batch=True)
 def layer_add(bridge: Any, name: str | None = None, above: Index | None = None) -> dict:
     """Add an empty pixel layer above another, the current one by default, and select it. The
     layers over it shift up."""
     return bridge.call("layer_add", {"name": name, "above": above})
+
+
+@command("layer", "remove", batch=True)
+def layer_remove(bridge: Any, layer: Index) -> dict:
+    """Remove a layer, with everything in it if it is a group."""
+    return bridge.call("layer_remove", {"layer": layer})
+
+
+@command("layer", "rename", batch=True)
+def layer_rename(bridge: Any, layer: Index, name: str) -> dict:
+    """Rename a layer."""
+    return bridge.call("layer_rename", {"layer": layer, "name": name})
+
+
+@command("layer", "move", batch=True)
+def layer_move(bridge: Any, layer: Index, to: Index) -> dict:
+    """Move a layer to index to. Between the layers of a group, it joins the group."""
+    return bridge.call("layer_move", {"layer": layer, "to": to})
+
+
+@command("layer", "set_visible", batch=True)
+def layer_set_visible(bridge: Any, layer: Index, visible: bool) -> dict:
+    """Show or hide a layer."""
+    return bridge.call("layer_set_visible", {"layer": layer, "visible": visible})
 
 
 # Animation

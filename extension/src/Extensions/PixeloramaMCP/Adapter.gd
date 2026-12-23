@@ -45,6 +45,35 @@ func _describe(project: Project) -> Dictionary:
 	}
 
 
+func get_project_count() -> int:
+	return Global.projects.size()
+
+
+func get_project_index() -> int:
+	return Global.current_project_index
+
+
+func get_project_info(index: int) -> Dictionary:
+	var project := Global.projects[index]
+	var tags := []
+	for tag in project.animation_tags:
+		# Pixelorama numbers the frames of a tag from 1.
+		tags.append({"name": tag.name, "first": tag.from - 1, "last": tag.to - 1})
+	return (
+		_describe(project)
+		. merged(
+			{
+				"path": project.save_path,
+				"unsaved_changes": project.has_changed,
+				"fps": project.fps,
+				"frame_durations": project.frames.map(func(frame: Frame): return frame.duration),
+				"tags": tags,
+				"palettes": project.palettes.keys(),
+			}
+		)
+	)
+
+
 func get_position() -> Dictionary:
 	var project := Global.current_project
 	return {
@@ -149,6 +178,98 @@ func add_layer(above: int, name: String) -> void:
 			buttons.get_child(buttons.get_child_count() - 1 - layer.index).label.text = name
 		ExtensionsApi.project.select_cels([[project.current_frame, layer.index]])
 		return
+
+
+## Returns [code, message] if the layer can't be removed, or an empty array.
+func get_remove_problem(index: int) -> Array:
+	var project := Global.current_project
+	var layer := project.layers[index]
+	if layer.is_locked_in_hierarchy():
+		return ["LOCKED", "layer %s is locked" % index]
+	if layer.get_child_count(true) + 1 == project.layers.size():
+		return ["INVALID_PARAMS", "a project needs at least one layer"]
+	return []
+
+
+## The timeline removes the selected layers.
+func remove_layer(index: int) -> void:
+	ExtensionsApi.project.select_cels([[Global.current_project.current_frame, index]])
+	Global.animation_timeline._on_RemoveLayer_pressed()
+
+
+func rename_layer(index: int, name: String) -> void:
+	_set_layer_property(index, "Rename Layer", "name", name)
+
+
+## Pixelorama leaves this out of the undo history by default, but ours are always undoable.
+func set_layer_visible(index: int, visible: bool) -> void:
+	_set_layer_property(index, "Change Layer Visibility", "visible", visible)
+
+
+func _set_layer_property(index: int, action: String, property: String, value: Variant) -> void:
+	var project := Global.current_project
+	var layer := project.layers[index]
+	if layer.get(property) == value:
+		return
+	project.undo_redo.create_action(action)
+	project.undo_redo.add_do_property(layer, property, value)
+	project.undo_redo.add_undo_property(layer, property, layer.get(property))
+	project.undo_redo.add_do_property(Global.canvas, "update_all_layers", true)
+	project.undo_redo.add_undo_property(Global.canvas, "update_all_layers", true)
+	project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
+	project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
+	project.undo_redo.commit_action()
+
+
+func get_child_count(index: int) -> int:
+	return Global.current_project.layers[index].get_child_count(true)
+
+
+## A group moves with everything in it, which sits right below the group.
+func move_layer(index: int, to: int) -> void:
+	if index == to:
+		return
+	var project := Global.current_project
+	var layer := project.layers[index]
+	var child_count := layer.get_child_count(true)
+	var from_indices := PackedInt32Array(range(index - child_count, index + 1))
+	var to_indices := PackedInt32Array(range(to - child_count, to + 1))
+	var from_parents := []
+	for i in from_indices:
+		from_parents.append(project.layers[i].parent)
+	var to_parents := from_parents.duplicate()
+	to_parents[-1] = _find_parent(layer, to - child_count)
+	project.undo_redo.create_action("Change Layer Order")
+	project.undo_redo.add_do_method(project.move_layers.bind(from_indices, to_indices, to_parents))
+	project.undo_redo.add_undo_method(
+		project.move_layers.bind(to_indices, from_indices, from_parents)
+	)
+	project.undo_redo.add_do_method(project.change_cel.bind(-1, to))
+	project.undo_redo.add_undo_method(project.change_cel.bind(-1, project.current_layer))
+	project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
+	project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
+	project.undo_redo.commit_action()
+
+
+## The parent a layer must have at a position, counted without the layer and its children, so
+## that no group is split. If several fit, keeps the one it has.
+func _find_parent(layer: BaseLayer, position: int) -> BaseLayer:
+	var others: Array[BaseLayer] = []
+	for other in Global.current_project.layers:
+		if other != layer and not layer.is_ancestor_of(other):
+			others.append(other)
+	if position >= others.size():
+		return null
+	var below: BaseLayer = others[position - 1] if position > 0 else null
+	var candidate: BaseLayer = others[position]
+	if not candidate is GroupLayer:
+		candidate = candidate.parent
+	var valid := [candidate]
+	# Below the last layer of a group, its outer groups fit too.
+	while candidate != null and (below == null or not candidate.is_ancestor_of(below)):
+		candidate = candidate.parent
+		valid.append(candidate)
+	return layer.parent if layer.parent in valid else valid[0]
 
 
 func add_frame(after: int) -> void:

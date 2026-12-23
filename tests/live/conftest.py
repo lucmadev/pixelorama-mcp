@@ -62,8 +62,9 @@ class App:
             except OSError:
                 pass
             time.sleep(0.2)
+        code = self.process.poll()
         self.stop()
-        raise RuntimeError("Pixelorama did not start:\n" + self.read_log())
+        raise RuntimeError(f"Pixelorama did not start (exit code {code}):\n" + self.read_log())
 
     def stop(self) -> None:
         if self.process and self.process.poll() is None:
