@@ -16,17 +16,17 @@ It is tested on Windows only.
 
 ## Install
 
-### With an agent (recommend)
+### With an agent (recommended)
 
 Open Claude Code or another coding agent and paste:
 
 ```text
-Install Pixelorama MCP from https://github.com/lucmadev/pixelorama-mcp by following the manual steps in README.md.
+Install Pixelorama MCP from https://github.com/lucmadev/pixelorama-mcp. Follow the manual steps in README.md, but use the extension from the latest release instead of building it.
 
-- First check that I have Pixelorama 1.2.4, Python 3.10+ and Godot 4.7. If one is missing, install that
-- Ask me which folder to export images to, and create it if needed.
-- Download the latest release, then tell me how to add and enable it in Pixelorama. Wait until I confirm.
-- Install the server in a virtual environment and register it in the agent I'm using, with absolute paths. If that isn't Claude Code, use its own MCP configuration format.
+- First check that I have Pixelorama 1.2.4 and Python 3.10+. If one is missing, install it.
+- Ask me which folder to export images to and which one to keep .pxo projects in, and create them if needed.
+- Download PixeloramaMCP.pck from the latest release and keep its file name. Tell me how to add and enable it in Pixelorama, and wait until I confirm.
+- Clone the repository at that release's tag, so the server matches the extension. Install the server in a virtual environment and register it in the agent I'm using, with absolute paths. If that isn't Claude Code, use its own MCP configuration format.
 - Check that the token file exists, but never print its contents.
 - Finish by telling me to restart the agent and ask it for the Pixelorama status.
 ```
@@ -49,12 +49,13 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -e server
 ```
 
-**4. Register it in Claude Code.** Use absolute paths, and an export folder that already exists:
+**4. Register it in Claude Code.** Use absolute paths, and folders that already exist:
 
 ```powershell
 claude mcp add pixelorama `
   --env PIXELORAMA_MCP_TOKEN_FILE="$env:APPDATA\pixelorama\pixelorama_mcp\token" `
   --env PIXELORAMA_MCP_EXPORT_DIR="C:\path\to\exports" `
+  --env PIXELORAMA_MCP_PROJECT_DIR="C:\path\to\projects" `
   -- "$PWD\.venv\Scripts\pixelorama-mcp.exe"
 ```
 
@@ -66,27 +67,38 @@ With Pixelorama open, ask Claude to check the Pixelorama status or use /mcp.
 |---|---|---|
 | `PIXELORAMA_MCP_TOKEN_FILE` | required | Token file created by the extension |
 | `PIXELORAMA_MCP_EXPORT_DIR` | required to export | The only folder it can export to |
+| `PIXELORAMA_MCP_PROJECT_DIR` | required to open or save | The only folder for `.pxo` projects |
 | `PIXELORAMA_MCP_PORT` | `8765` | Local port. To change it, set it for both Pixelorama and the server |
 
 ## Tools
 
-| Tool | What it does |
+Each tool takes an `action`, for example `layer(action="add", name="outline")`.
+
+| Tool | Actions |
 |---|---|
-| `status` | Checks the connection and describes the current project |
-| `project_new` | Creates a project of up to 256×256 |
-| `pixels_set` | Paints a grid of letters or a list of pixels |
-| `canvas_screenshot` | Shows a frame, optionally with a grid and coordinates |
-| `layer_add` | Adds a pixel layer |
-| `frame_add` | Adds an empty frame |
-| `palette_create` | Creates a palette inside the project |
-| `undo` | Undoes the agent's changes, never yours unless forced |
-| `export_image` | Exports a frame to PNG, scaled up to 32x |
-| `batch_run` | Runs up to 50 operations in one call |
+| `control` | `status`, `undo`, `redo`, `batch` |
+| `project` | `new`, `open`, `save`, `list`, `switch`, `info` |
+| `view` | `screenshot`, `cel`, `pixels`, `contact_sheet`, `colors` |
+| `draw` | `pixels_set`, `erase`, `line`, `rectangle`, `ellipse`, `bucket_fill`, `color_replace` |
+| `layer` | `list`, `add`, `remove`, `rename`, `move`, `set_visible` |
+| `animation` | `frame_add`, `frame_duplicate`, `frame_remove`, `frame_select`, `cel_clear`, `set_fps` |
+| `palette` | `list`, `create`, `select` |
+| `io` | `export_image`, `export_spritesheet`, `export_animation` (GIF and APNG) |
+| `quality` | `palette`, `orphan_pixels`, `symmetry` |
+
+- `undo` only undoes the agent's changes, never yours unless forced. `redo` only redoes what `undo` undid.
+- `batch` runs up to 50 operations in one call.
+- `quality` only reports. It never changes the drawing.
+
+## Upgrade from 0.1.0
+
+Update the extension and the server together: they refuse to connect if they don't match. The tools have new names, so `layer_add` is now `layer` with `action="add"`. If you allowed tools by name in your agent, allow the new ones.
 
 ## Limits
 
-- It can't open or save `.pxo` files. Save with Ctrl+S.
-- Creating a palette is not an undo step, so neither `undo` nor Ctrl+Z removes it.
+- Creating or selecting a palette and changing the FPS are not undo steps, so neither `undo` nor Ctrl+Z reverts them.
+- GIF has 255 colors per frame, no partial transparency and times in steps of 10 ms. The export says what it had to change; APNG keeps everything.
+- It can't open `.pxo` files from before Pixelorama 1.0.
 - A batch is one undo step per operation, not a single one.
 - It ignores your active selection when painting, and paints on hidden layers.
 - Projects in indexed color mode and tilemap layers can't be painted.

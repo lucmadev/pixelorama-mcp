@@ -3,7 +3,7 @@
   "display_name": "Pixelorama MCP",
   "description": "Lets an agent draw in Pixelorama through MCP",
   "author": "Lucma",
-  "version": "0.1",
+  "version": "0.2",
   "supported_api_versions": [10],
   "license": "MIT",
   "nodes": ["Main.tscn"]
